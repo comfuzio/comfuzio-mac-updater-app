@@ -1,0 +1,78 @@
+{
+  "github": {
+    "com.comfuzio.streamerplayer": "comfuzio/Comfuzio-s-Streamer-s-Media-Player",
+    "com.microsoft.powershell": "PowerShell/PowerShell",
+    "io.netbird.client": "netbirdio/netbird",
+    "com.carriez.rustdesk": "rustdesk/rustdesk",
+    "eu.exelban.Stats": "exelban/stats",
+    "llc.turing.CrystalFetch": "TuringSoftware/CrystalFetch"
+  },
+  "cask": {
+    "Cisco-Systems.Spark": "webex",
+    "us.zoom.xos": "zoom",
+    "com.zerotier.ZeroTier-UI": "zerotier-one",
+    "com.playstation.RemotePlay": "sony-ps-remote-play",
+    "com.microsoft.onenote.mac": "microsoft-office",
+    "com.parallels.toolbox": "parallels-toolbox",
+    "com.techsmith.camtasia2024": "camtasia"
+  },
+  "web": {
+    "com.todesktop.230313mzl4w4u92": {
+      "name": "Cursor's stable channel", "url": "https://api2.cursor.sh/updates/api/download/stable/darwin-{arch}/cursor",
+      "pattern": "\"version\":\"([^\"]+)\"", "download": "\"downloadUrl\":\"([^\"]+)\"", "page": "https://cursor.com/download"
+    },
+    "com.epicgames.eglv2": {
+      "name": "Epic's stable channel", "url": "https://content-download-egs.distro.on.epicgames.com/Builds/EGLv2/stable-target.json",
+      "pattern": "\"version\":\"([^\"+]+)", "page": "https://store.epicgames.com/download", "opensApp": true
+    },
+    "org.filezilla-project.filezilla": {
+      "name": "FileZilla news", "url": "https://filezilla-project.org/newsfeed.php",
+      "pattern": "FileZilla Client (\\S+) released", "page": "https://filezilla-project.org/download.php?type=client"
+    },
+    "com.belledonnecommunications.linphone": {
+      "name": "Linphone release list", "url": "https://download.linphone.org/releases/macosx/RELEASE",
+      "pattern": "^(\\S+)\\s+https", "download": "(https://\\S+\\.dmg)", "page": "https://www.linphone.org/en/download/"
+    },
+    "com.synology.activebackup-agent": {
+      "name": "Synology archive", "url": "https://archive.synology.com/download/Utility/ActiveBackupBusinessAgent",
+      "pattern": "ActiveBackupBusinessAgent/([0-9.]+-[0-9]+)", "page": "https://archive.synology.com/download/Utility/ActiveBackupBusinessAgent"
+    },
+    "com.bresink.system.tinkertool": {
+      "name": "TinkerTool website", "url": "https://www.bresink.com/osx/0TinkerTool/download.php", "text": true,
+      "pattern": "([0-9]+\\.[0-9.]+) \\(Build [0-9]+\\)", "page": "https://www.bresink.com/osx/TinkerTool.html"
+    },
+    "com.bresink.system.softwareupdater": {
+      "name": "BresinkSoftwareUpdater website", "url": "https://www.bresink.com/osx/BresinkSoftwareUpdater.html", "text": true,
+      "pattern": "Current Version ([0-9]+\\.[0-9.]+)", "page": "https://www.bresink.com/osx/BresinkSoftwareUpdater.html"
+    },
+    "com.microsoft.wdav": {
+      "name": "Microsoft release notes", "url": "https://learn.microsoft.com/en-us/defender-endpoint/mac-whatsnew", "text": true,
+      "pattern": "macOS Build ([0-9.]+) GA", "page": "https://learn.microsoft.com/en-us/defender-endpoint/mac-whatsnew"
+    }
+  },
+  "embedded": {
+    "com.belledonnecommunications.linphone": "help\u0000version\u0000"
+  },
+  "launcher": {
+    "net.voicemod.desktop": "Library/Application Support/VoicemodV3/app/last/Voicemod.app"
+  },
+  "receipt": {
+    "com.zerotier.ZeroTier-UI": "com.zerotier.pkg.ZeroTierOne"
+  },
+  "note": {
+    "com.viber.osx": "No reliable public version list was found for Viber on Mac.",
+    "com.vmware.fusion": "Broadcom's release notes use names like “26H1u1” that can't be matched safely to an installed version.",
+    "com.realvnc.vncviewer": "RealVNC now offers a separate product, RealVNC Connect, instead of VNC Viewer.",
+    "com.mediaatelier.CheatSheet": "The developer's website blocks automatic checks.",
+    "com.paragon-software.ntfs.fsapp": "No public version list was found. Check inside the app.",
+    "com.securax.zoiper5": "No public version list was found. Check inside the app.",
+    "com.zoiper.scribe": "No public version list was found. Check inside the app.",
+    "com.autodesk.AutoCAD2025": "No public version list was found. Check your Autodesk account."
+  },
+  "paid": {
+    "com.techsmith.camtasia2024": "Camtasia", "com.techsmith.snagit": "Snagit", "com.autodesk.autocad2025": "AutoCAD",
+    "com.parallels.desktop.console": "Parallels Desktop", "com.realvnc.vncviewer": "VNC Viewer",
+    "com.paragon-software.ntfs.fsapp": "NTFS for Mac", "com.runningwithcrayons.alfred": "Alfred",
+    "com.surteesstudios.bartender": "Bartender"
+  }
+}
