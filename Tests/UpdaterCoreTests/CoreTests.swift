@@ -85,12 +85,26 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(c.match(app("1"))?.token, "demo")
     }
 
-    func testSuccessorProductIsNotAnUpdate() throws {
+    func testVNCViewerIsOfferedItsSuccessorWithAWarning() throws {
         let json = """
         [{"token":"realvnc-connect-viewer","name":["RealVNC Connect Viewer"],"version":"8.7.0","url":"https://e.com/v.pkg","artifacts":[{"pkg":["v.pkg"]},
           {"uninstall":[{"quit":"com.realvnc.rvncconnect"}]},{"zap":[{"trash":["~/Library/Preferences/com.realvnc.vncviewer.plist"]}]}]}]
         """
-        XCTAssertNil(try Catalogue.parse(Data(json.utf8)).match(app("7.15.1", name: "VNC Viewer", id: "com.realvnc.vncviewer")))
+        let c = try Catalogue.parse(Data(json.utf8)), vnc = app("7.15.1", name: "VNC Viewer", id: "com.realvnc.vncviewer")
+        XCTAssertFalse(Edition.isLocked(vnc, choices: [:]))
+        let r = try XCTUnwrap(c.check(vnc))
+        XCTAssertEqual(r.status, .update)
+        XCTAssertEqual(r.release?.version, "8.7.0")
+        XCTAssertTrue(r.isMajor, "must stay out of Update All")
+        XCTAssertTrue(Successor.apply(r, installed: { _ in false }).note?.contains("sign in") == true)
+        XCTAssertEqual(Successor.apply(r, installed: { _ in true }).status, .upToDate)
+        // Someone on a paid version 7 plan can still choose to stay there.
+        let held = Successor.apply(Edition.apply(r), installed: { _ in false })
+        XCTAssertEqual(held.status, .held)
+        XCTAssertNil(held.warning)
+        // A newer version 8 is an ordinary update, and being named only in a cleanup list still proves nothing.
+        XCTAssertNil(try XCTUnwrap(c.check(app("8.6.0", name: "VNC Viewer", id: "com.realvnc.vncviewer"))).warning)
+        XCTAssertNil(try Catalogue.parse(Data(json.replacingOccurrences(of: "com.realvnc.vncviewer", with: "com.other.old").utf8)).match(app("1.0", name: "Old", id: "com.other.old")))
     }
 
     func testDifferentDeveloperIsRefused() async throws {

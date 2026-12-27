@@ -14,7 +14,8 @@
     "com.playstation.RemotePlay": "sony-ps-remote-play",
     "com.microsoft.onenote.mac": "microsoft-office",
     "com.parallels.toolbox": "parallels-toolbox",
-    "com.techsmith.camtasia2024": "camtasia"
+    "com.techsmith.camtasia2024": "camtasia",
+    "com.realvnc.vncviewer": "realvnc-connect-viewer"
   },
   "web": {
     "com.todesktop.230313mzl4w4u92": {
@@ -62,16 +63,21 @@
   "note": {
     "com.viber.osx": "No reliable public version list was found for Viber on Mac.",
     "com.vmware.fusion": "Broadcom's release notes use names like “26H1u1” that can't be matched safely to an installed version.",
-    "com.realvnc.vncviewer": "RealVNC now offers a separate product, RealVNC Connect, instead of VNC Viewer.",
     "com.mediaatelier.CheatSheet": "The developer's website blocks automatic checks.",
     "com.paragon-software.ntfs.fsapp": "No public version list was found. Check inside the app.",
     "com.securax.zoiper5": "No public version list was found. Check inside the app.",
     "com.zoiper.scribe": "No public version list was found. Check inside the app.",
     "com.autodesk.AutoCAD2025": "No public version list was found. Check your Autodesk account."
   },
+  "successor": {
+    "com.realvnc.vncviewer": {
+      "id": "com.realvnc.rvncconnect", "name": "RealVNC Connect Viewer", "from": 8,
+      "warning": "From version 8, VNC Viewer is called RealVNC Connect Viewer. It is free with a Lite plan, but you must sign in with a RealVNC account, and connecting to VNC servers not made by RealVNC needs a paid plan. RealVNC only offers version 7 to Premium and Enterprise customers, so keep a copy of the old app if you may want to go back. To stay on version 7, turn on “Only offer version 7 updates”."
+    }
+  },
   "paid": {
     "com.techsmith.camtasia2024": "Camtasia", "com.techsmith.snagit": "Snagit", "com.autodesk.autocad2025": "AutoCAD",
-    "com.parallels.desktop.console": "Parallels Desktop", "com.realvnc.vncviewer": "VNC Viewer",
+    "com.parallels.desktop.console": "Parallels Desktop",
     "com.paragon-software.ntfs.fsapp": "NTFS for Mac", "com.runningwithcrayons.alfred": "Alfred",
     "com.surteesstudios.bartender": "Bartender"
   }

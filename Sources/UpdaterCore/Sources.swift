@@ -1,6 +1,7 @@
 // Comfuzio's Mac Updater. Copyright (C) 2026 comfuzio
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
 import Foundation
 
 // MARK: Mac App Store
@@ -120,10 +121,36 @@ enum Electron {
 
 // MARK: GitHub releases for apps listed in recipes.json
 
+/// A free app that lives on as another app, from a given major version.
+struct Successor: Codable {
+    var id: String, name: String, from: Int, warning: String
+
+    static func apply(_ r: ScanResult, installed: (String) -> Bool = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }) -> ScanResult {
+        guard r.status == .update, let s = Recipes.successors[r.app.bundleID], r.warning != nil else { return r }
+        var r = r
+        // The successor may sit next to the old app, which would then look outdated for ever.
+        if installed(s.id) {
+            r.status = .upToDate
+            r.note = "\(s.name), which replaces this app, is already installed. You can delete this one if you no longer use it."
+        } else { r.note = s.warning }
+        return r
+    }
+}
+
+extension ScanResult {
+    /// Something the user must know before accepting this update.
+    public var warning: String? {
+        guard status == .update, let s = Recipes.successors[app.bundleID], let old = Version(app.displayVersion).major,
+              let new = Version(release?.version ?? "").major, old < s.from, new >= s.from else { return nil }
+        return s.warning
+    }
+}
+
 enum Recipes {
     private struct File: Codable {
         var github: [String: String] = [:], cask: [String: String] = [:], web: [String: WebRecipe] = [:]
         var embedded: [String: String] = [:], launcher: [String: String] = [:], receipt: [String: String] = [:], note: [String: String] = [:], paid: [String: String] = [:]
+        var successor: [String: Successor] = [:]
     }
     private static let all: File = {
         guard let u = Bundle.updaterResources?.url(forResource: "recipes", withExtension: "json"), let d = try? Data(contentsOf: u),
@@ -139,6 +166,8 @@ enum Recipes {
     static let web = all.web, notes = all.note
     /// Keys are lowercase bundle identifiers.
     static let paid = all.paid
+    /// Apps that continue under a new name, with what changes for the user.
+    static let successors = all.successor
 }
 
 enum GitHub {

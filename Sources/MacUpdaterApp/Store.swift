@@ -161,6 +161,7 @@ final class Store: ObservableObject {
         case .openURL(let s): if let u = URL(string: s) { NSWorkspace.shared.open(u) }
         case .openApp: NSWorkspace.shared.open(r.app.url)
         case .download:
+            if let w = r.warning, !confirm("Update \(r.app.name) to version \(rel.version)?", w, ok: "Update") { return }
             if !Installer.runningCopies(of: r.app).isEmpty,
                !confirm("Quit \(r.app.name) to update it?", "\(r.app.name) is open. It will be asked to quit once the new version is downloaded and checked, then opened again.", ok: "Quit and Update") { return }
             begin(r)

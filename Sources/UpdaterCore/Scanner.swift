@@ -17,6 +17,7 @@ public enum Scanner {
                 r = MicrosoftAutoUpdate.apply(Launcher.apply(r))
                 r = shared.fill(r, locked: locked)
                 if locked { r = Edition.apply(r) }
+                r = Successor.apply(r)
                 if r.status == .unknown || r.status == .unsure, let n = Recipes.notes[a.bundleID] { r.note = n }
                 return r.sameVersionShownOnce()
             } } }
