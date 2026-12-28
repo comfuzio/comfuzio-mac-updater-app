@@ -123,9 +123,10 @@ enum Electron {
 
 /// A free app that lives on as another app, from a given major version.
 struct Successor: Codable {
+    static func isInstalled(_ id: String) -> Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil }
     var id: String, name: String, from: Int, warning: String
 
-    static func apply(_ r: ScanResult, installed: (String) -> Bool = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }) -> ScanResult {
+    static func apply(_ r: ScanResult, installed: (String) -> Bool = isInstalled) -> ScanResult {
         guard r.status == .update, let s = Recipes.successors[r.app.bundleID], r.warning != nil else { return r }
         var r = r
         // The successor may sit next to the old app, which would then look outdated for ever.
@@ -150,7 +151,7 @@ enum Recipes {
     private struct File: Codable {
         var github: [String: String] = [:], cask: [String: String] = [:], web: [String: WebRecipe] = [:]
         var embedded: [String: String] = [:], launcher: [String: String] = [:], receipt: [String: String] = [:], note: [String: String] = [:], paid: [String: String] = [:]
-        var successor: [String: Successor] = [:]
+        var successor: [String: Successor] = [:], asset: [String: String] = [:]
     }
     private static let all: File = {
         guard let u = Bundle.updaterResources?.url(forResource: "recipes", withExtension: "json"), let d = try? Data(contentsOf: u),
@@ -158,6 +159,8 @@ enum Recipes {
         return j
     }()
     static let repos = all.github
+    /// The file for Apple chips in each GitHub release.
+    static let assets = all.asset
     /// Apps whose catalogue entry can't be recognised by name.
     static let casks = all.cask
     static let receipts = all.receipt, launchers = all.launcher
@@ -184,9 +187,22 @@ enum GitHub {
             return ScanResult(app: app, status: .unknown, note: "The developer only offers a pre-release here.", skipped: ["\(tag): \(why)"])
         }
         let v = tag.first == "v" ? String(tag.dropFirst()) : tag
-        let rel = Release(version: v, build: nil, source: "GitHub (\(repo))", method: .openURL(u.absoluteString),
+        let status = Judge.compare(app: app, catalogue: v)
+        var method = UpdateMethod.openURL(u.absoluteString)
+        if status == .update, let file = assetURL(app.bundleID, repo: repo, tag: tag, version: v) {
+            // If the developer renames the file one day, the release page still works.
+            var head = URLRequest(url: file); head.httpMethod = "HEAD"
+            if let (_, a) = try? await Net.session.data(for: head), (a as? HTTPURLResponse)?.statusCode == 200 {
+                method = .download(url: file.absoluteString, checksum: nil, edSignature: nil)
+            }
+        }
+        let rel = Release(version: v, build: nil, source: "GitHub (\(repo))", method: method,
                           homepage: "https://github.com/\(repo)", notesURL: u.absoluteString, notes: nil, date: nil)
-        return ScanResult(app: app, status: Judge.compare(app: app, catalogue: v), release: rel)
+        return ScanResult(app: app, status: status, release: rel)
+    }
+
+    static func assetURL(_ id: String, repo: String, tag: String, version: String) -> URL? {
+        Recipes.assets[id].flatMap { URL(string: "https://github.com/\(repo)/releases/download/\(tag)/" + $0.replacingOccurrences(of: "{version}", with: version)) }
     }
 }
 
@@ -287,21 +303,26 @@ enum Steam {
         return manifest[r].split(separator: "\"").last.map(String.init)
     }
 
-    static func check(_ app: InstalledApp) async throws -> ScanResult {
+    /// The app with the version of the client Steam downloaded, or nil before its first start.
+    static func inUse(_ app: InstalledApp) -> InstalledApp? {
         let dir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS/package")
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         let builds = files.filter { $0.pathExtension == "manifest" }
             .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.compactMap { version(in: $0) }.map(Version.init)
+        return builds.max { Version.compare($0, $1) == .orderedAscending }
+            .map { InstalledApp(path: app.path, name: app.name, bundleID: app.bundleID, shortVersion: $0.raw, build: $0.raw) }
+    }
+
+    static func check(_ app: InstalledApp) async throws -> ScanResult {
         let (d, _) = try await Net.get("https://client-update.steamstatic.com/steam_client_osx")
         guard let stable = version(in: String(decoding: d, as: UTF8.self)) else { throw UpdaterError("Valve's version list could not be read") }
-        guard let mine = builds.max(by: { Version.compare($0, $1) == .orderedAscending }) else {
+        guard let shown = inUse(app) else {
             return ScanResult(app: app, status: .unknown, note: "Open Steam once so it can finish installing.")
         }
-        let shown = InstalledApp(path: app.path, name: app.name, bundleID: app.bundleID, shortVersion: mine.raw, build: mine.raw)
         let rel = Release(version: stable, build: nil, source: "Valve's stable channel", method: .openApp,
                           homepage: "https://store.steampowered.com/about/", notesURL: "https://store.steampowered.com/news/collection/steam", notes: nil, date: nil)
-        return ScanResult(app: shown, status: Judge.status(Version.compare(mine, Version(stable))), release: rel,
+        return ScanResult(app: shown, status: Judge.status(Version.compare(Version(shown.shortVersion), Version(stable))), release: rel,
                           note: "Steam updates itself when it opens. Beta client builds are never counted.")
     }
 }

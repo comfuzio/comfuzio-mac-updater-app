@@ -54,13 +54,16 @@ enum Parsec {
               s.hasPrefix("parsecd-"), s.hasSuffix(".dylib") else { return nil }
         return String(s.dropFirst(8).dropLast(6))
     }
+    /// The app with the version of the part that matters, or nil before its first start.
+    static func inUse(_ app: InstalledApp) -> InstalledApp? {
+        (try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".parsec/appdata.json"))).flatMap(build)
+            .map { InstalledApp(path: app.path, name: app.name, bundleID: app.bundleID, shortVersion: $0, build: app.build) }
+    }
     static func check(_ app: InstalledApp) async throws -> ScanResult {
-        let mine = (try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".parsec/appdata.json"))).flatMap(build)
         let (d, _) = try await Net.get("https://builds.parsec.app/channel/release/appdata/macos/latest")
         guard let stable = build(in: d) else { throw UpdaterError("Parsec's version list could not be read") }
         let rel = Release(version: stable, build: nil, source: "Parsec's release channel", method: .openApp, homepage: "https://parsec.app/changelog", notesURL: nil, notes: nil, date: nil)
-        guard let mine else { return ScanResult(app: app, status: .unsure, release: rel, note: "Open Parsec once so it can finish installing.") }
-        let shown = InstalledApp(path: app.path, name: app.name, bundleID: app.bundleID, shortVersion: mine, build: app.build)
-        return ScanResult(app: shown, status: mine == stable ? .upToDate : .update, release: rel, note: "Parsec updates itself when it opens.")
+        guard let shown = inUse(app) else { return ScanResult(app: app, status: .unsure, release: rel, note: "Open Parsec once so it can finish installing.") }
+        return ScanResult(app: shown, status: shown.shortVersion == stable ? .upToDate : .update, release: rel, note: "Parsec updates itself when it opens.")
     }
 }

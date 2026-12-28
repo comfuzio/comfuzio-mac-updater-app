@@ -4,6 +4,32 @@
 import Foundation
 
 public enum Scanner {
+    /// The app as it is on the disk now, read the same way a scan reads it. Nil while it is being replaced.
+    public static func current(_ r: ScanResult) -> InstalledApp? {
+        guard let found = AppFinder.read(r.app.url) else { return nil }
+        let app = Receipt.inUse(Launcher.inUse(found))
+        switch app.bundleID {
+        case Steam.bundleID: return Steam.inUse(app) ?? app
+        case Parsec.bundleID: return Parsec.inUse(app) ?? app
+        default: return app
+        }
+    }
+
+    /// Whether the app was updated (or replaced by its successor) since this result, by whatever means.
+    public static func hasChanged(_ r: ScanResult) -> Bool {
+        guard let now = current(r) else { return false }
+        if now.shortVersion != r.app.shortVersion || now.build != r.app.build { return true }
+        return r.warning != nil && Recipes.successors[r.app.bundleID].map { Successor.isInstalled($0.id) } == true
+    }
+
+    /// Keeps the known answer when a fresh check fails right after an update.
+    public static func settle(_ new: ScanResult, after old: ScanResult) -> ScanResult {
+        guard new.release == nil, let rel = old.release, Judge.compare(app: new.app, catalogue: rel.version) == .upToDate else { return new }
+        var r = new
+        r.status = .upToDate; r.release = rel; r.note = nil
+        return r
+    }
+
     /// Checks every app, reporting each result as it arrives.
     public static func scan(_ apps: [InstalledApp], editionChoices: [String: Bool] = [:], shared: SharedVersions = .init(), onResult: @escaping @Sendable (ScanResult) async -> Void) async {
         async let catalogueTask = try? Catalogue.load()

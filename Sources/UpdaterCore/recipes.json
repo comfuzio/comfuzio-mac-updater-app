@@ -7,6 +7,12 @@
     "eu.exelban.Stats": "exelban/stats",
     "llc.turing.CrystalFetch": "TuringSoftware/CrystalFetch"
   },
+  "asset": {
+    "io.netbird.client": "netbird_{version}_darwin_arm64.pkg",
+    "com.carriez.rustdesk": "rustdesk-{version}-aarch64.dmg",
+    "eu.exelban.Stats": "Stats.dmg",
+    "llc.turing.CrystalFetch": "CrystalFetch.dmg"
+  },
   "cask": {
     "Cisco-Systems.Spark": "webex",
     "us.zoom.xos": "zoom",

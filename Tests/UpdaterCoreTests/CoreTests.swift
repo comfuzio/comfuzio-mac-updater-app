@@ -346,6 +346,69 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try Installer.verify(f, checksum: nil, edSignature: Data(count: 64).base64EncodedString(), key: Data(count: 32).base64EncodedString()))
     }
 
+    // MARK: Updates done elsewhere
+
+    func testNoticesAnUpdateDoneElsewhere() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), app = root.appendingPathComponent("Demo.app")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func install(_ v: String) throws {
+            try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.demo.app", "CFBundleShortVersionString": v, "CFBundleVersion": "1"], format: .xml, options: 0)
+                .write(to: app.appendingPathComponent("Contents/Info.plist"))
+        }
+        try install("1.0")
+        let old = ScanResult(app: try XCTUnwrap(AppFinder.read(app)), status: .update, release: Release(version: "2.0", source: "test", method: .openURL("https://e.com")))
+        XCTAssertFalse(Scanner.hasChanged(old))
+        try FileManager.default.removeItem(at: app)
+        XCTAssertFalse(Scanner.hasChanged(old), "half-way through an installation")
+        try install("2.0")
+        XCTAssertTrue(Scanner.hasChanged(old))
+        let blind = ScanResult(app: try XCTUnwrap(Scanner.current(old)), status: .unknown)
+        XCTAssertEqual(Scanner.settle(blind, after: old).status, .upToDate)
+        try install("1.5")
+        XCTAssertEqual(Scanner.settle(ScanResult(app: try XCTUnwrap(Scanner.current(old)), status: .unknown), after: old).status, .unknown)
+    }
+
+    func testGitHubFileForAppleChips() {
+        XCTAssertEqual(GitHub.assetURL("io.netbird.client", repo: "netbirdio/netbird", tag: "v0.86.1", version: "0.86.1")?.absoluteString,
+                       "https://github.com/netbirdio/netbird/releases/download/v0.86.1/netbird_0.86.1_darwin_arm64.pkg")
+        XCTAssertNil(GitHub.assetURL("com.microsoft.powershell", repo: "PowerShell/PowerShell", tag: "v1", version: "1"))
+        XCTAssertTrue(Recipes.assets.keys.allSatisfy { Recipes.repos[$0] != nil })
+    }
+
+    // MARK: Homebrew
+
+    func testHomebrewUpgradesOnlyWhatItMay() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tool = root.appendingPathComponent("brew"), log = root.appendingPathComponent("log")
+        try #"""
+        #!/bin/sh
+        echo "$HOMEBREW_NO_AUTOREMOVE $*" >> "$(dirname "$0")/log"
+        case "$*" in
+        "outdated --json=v2") echo '{"formulae":[{"name":"gh","installed_versions":["2.0","2.1"],"current_version":"2.2","pinned":false},{"name":"node","installed_versions":["25"],"current_version":"26","pinned":true}],"casks":[{"name":"snagit","installed_versions":["2025.1"],"current_version":"2026.0"},{"name":"zerotier-one","installed_versions":["1"],"current_version":"2"},{"name":"tabby","installed_versions":["1"],"current_version":"2"},{"name":"bad","installed_versions":["1"],"current_version":"2"},{"name":"quiet","installed_versions":["1"],"current_version":"2"},{"name":"mystery","installed_versions":["1"],"current_version":"2"}]}';;
+        info*) echo '{"casks":[{"token":"snagit","artifacts":[{"app":["Snagit.app"]}]},{"token":"zerotier-one","artifacts":[{"uninstall":[{"launchctl":"x"}]},{"pkg":["Z.pkg"]}]},{"token":"tabby","artifacts":[{"app":["Tabby.app"]},{"zap":[{"delete":"/x"}]}]},{"token":"bad","artifacts":[{"app":["Bad.app"]}]},{"token":"quiet","artifacts":[{"app":["Quiet.app"]}]}]}';;
+        "upgrade --cask bad") echo "Error: it broke" >&2; exit 1;;
+        upgrade*) echo "==> Upgrading"; head -c 300000 /dev/zero | tr '\0' x >&2;;
+        cleanup*) echo "==> This operation has freed approximately 2MB of disk space.";;
+        esac
+        """#.write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        let brew = Homebrew(tool: tool.path), quiet = app("1", name: "Quiet", id: "com.quiet.app")
+        let list = try await brew.outdated(refresh: true, apps: [app("2025.1", name: "Snagit", id: "com.TechSmith.Snagit"), quiet], choices: [:], ignored: [quiet.path])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: list.map { ($0.name, $0.skip) }),
+                       ["gh": nil, "node": .pinned, "snagit": .paid, "zerotier-one": .password, "tabby": nil, "bad": nil, "quiet": .ignored, "mystery": .password])
+        XCTAssertEqual(list[0].installed, "2.1")
+        let r = await brew.upgrade(list) { _ in }
+        XCTAssertEqual(r.freed, 2_097_152)
+        XCTAssertEqual(r.problems, ["bad: Homebrew: it broke"])
+        let ran = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
+        XCTAssertEqual(ran.first, "1 update")
+        XCTAssertEqual(ran.filter { $0.contains("upgrade") }, ["1 upgrade --formula gh", "1 upgrade --cask tabby", "1 upgrade --cask bad"])
+        XCTAssertEqual(ran.last, "1 cleanup --prune=all -s")
+    }
+
     // MARK: Cleanup
 
     func testCleanupFindsAndEmptiesOnlyCaches() throws {

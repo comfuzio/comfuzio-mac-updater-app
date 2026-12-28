@@ -105,17 +105,12 @@ public enum Cleanup {
 
     // MARK: Homebrew
 
-    /// Old versions and downloads only: without NO_AUTOREMOVE, Homebrew could also uninstall packages.
-    private static func brew(_ tool: String, _ args: [String]) async throws -> String {
-        try await Installer.run("/usr/bin/env", ["HOMEBREW_NO_AUTOREMOVE=1", "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_COLOR=1", tool, "cleanup", "--prune=all", "-s"] + args)
-    }
     public static func findHomebrew() async -> CleanupItem? {
-        guard let tool = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first(where: FileManager.default.isExecutableFile(atPath:)),
-              let text = try? await brew(tool, ["--dry-run"]) else { return nil }
-        let size = freed(text) ?? 0, clean = size < smallest
-        return CleanupItem(kind: .homebrew(tool), name: "Homebrew", note: clean ? "Already clean (brew cleanup)" : "Old versions and downloads (brew cleanup)", bytes: size, openApps: [], suggested: !clean)
+        guard let brew = Homebrew.installed, let size = try? await brew.cleanup(preview: true) else { return nil }
+        let clean = size < smallest
+        return CleanupItem(kind: .homebrew(brew.tool), name: "Homebrew", note: clean ? "Already clean (brew cleanup)" : "Old versions and downloads (brew cleanup)", bytes: size, openApps: [], suggested: !clean)
     }
-    public static func cleanHomebrew(_ tool: String) async throws -> Int64 { freed(try await brew(tool, [])) ?? 0 }
+    public static func cleanHomebrew(_ tool: String) async throws -> Int64 { try await Homebrew(tool: tool).cleanup() }
 
     /// Reads "would free approximately 42.5MB" or "has freed approximately 1.2GB".
     static func freed(_ text: String) -> Int64? {

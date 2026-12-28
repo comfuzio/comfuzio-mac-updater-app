@@ -27,6 +27,15 @@ struct UpdateButton: View {
                 else { Text(step.label).font(.caption).foregroundStyle(.secondary); Spacer(minLength: 0) }
                 Button { store.cancel(r) } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Cancel").accessibilityLabel("Cancel update")
             }
+        } else if store.waiting[r.id] != nil {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Waiting…").font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button { store.stopWaiting(r) } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Stop waiting").accessibilityLabel("Stop waiting for \(r.app.name)")
+            }.help("Finish the update there. This list notices it by itself.")
+        } else if store.finished.contains(r.id), !store.hasUpdate(r) {
+            Label("Updated", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
         } else if store.hasUpdate(r) {
             Button { store.update(r) } label: { Text(title).frame(maxWidth: .infinity) }.controlSize(.small)
         }
@@ -72,7 +81,7 @@ struct AppsView: View {
 
     var rows: [ScanResult] {
         store.visible.filter { r in
-            if onlyOutdated, !store.hasUpdate(r), store.updating[r.id] == nil { return false }
+            if onlyOutdated, !store.hasUpdate(r), store.updating[r.id] == nil, !store.finished.contains(r.id) { return false }
             switch filter {
             case .all: break
             case .noStore: if r.app.isAppStore { return false }
@@ -310,6 +319,7 @@ struct SettingsView: View {
 
 struct MenuBarView: View {
     @ObservedObject var store = Store.shared
+    @ObservedObject var brew = BrewModel.shared
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -337,6 +347,15 @@ struct MenuBarView: View {
                         }
                     }
                 }.frame(height: min(CGFloat(store.outdated.count) * 38, 340))
+            }
+            if !brew.upgradable.isEmpty || brew.work == .upgrading {
+                Divider()
+                HStack {
+                    Image(systemName: "shippingbox").frame(width: 24)
+                    Text(brew.work == .upgrading ? "Homebrew: \(brew.line)" : "Homebrew: \(brew.upgradable.count) \(brew.upgradable.count == 1 ? "package" : "packages") to update").lineLimit(1)
+                    Spacer()
+                    Button("Show") { store.tab = .homebrew; store.showWindow() }.controlSize(.small)
+                }.padding(.horizontal, 12).padding(.vertical, 8)
             }
             Divider()
             Text("Last scan: \(store.saved.lastScan?.formatted(date: .abbreviated, time: .shortened) ?? "never")").font(.caption).foregroundStyle(.secondary).padding(8)

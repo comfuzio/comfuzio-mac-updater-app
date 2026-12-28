@@ -30,7 +30,14 @@ final class Store: ObservableObject {
     @Published private(set) var updating: [String: InstallStep] = [:]
     /// Messages appear in the window, so it opens when there is one to read.
     @Published var message: String? { didSet { if message != nil { showWindow() } } }
+    enum Tab { case apps, homebrew, cleanup, settings }
+    @Published var tab = Tab.apps
     var showWindow: () -> Void = {}
+    /// Apps being updated outside this app, and until when to look for the result.
+    @Published private(set) var waiting: [String: Date] = [:]
+    /// Apps that were updated since the last scan, to say so in the list.
+    @Published private(set) var finished: Set<String> = []
+    private var watcher: Task<Void, Never>?
     private var tasks: [String: Task<Void, Never>] = [:]
     private var timer: Timer?
 
@@ -49,7 +56,9 @@ final class Store: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { _ in Task { @MainActor in Store.shared.scanIfDue() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { _ in Task { @MainActor in Store.shared.scanIfDue(); await Store.shared.noticeUpdates() } }
+        // Coming back from a website or an installer: look at once.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in Task { @MainActor in await Store.shared.noticeUpdates() } }
         scanIfDue()
     }
     private func scanIfDue() {
@@ -86,7 +95,7 @@ final class Store: ObservableObject {
     }
     func updateSelf() {
         guard let m = newer, selfStep == nil else { return }
-        guard updating.isEmpty else { message = "Wait until the other updates have finished."; return }
+        guard updating.isEmpty, BrewModel.shared.work != .upgrading else { message = "Wait until the other updates have finished."; return }
         selfStep = .downloading(0)
         Task {
             do {
@@ -108,7 +117,7 @@ final class Store: ObservableObject {
 
     func scan() {
         guard !scanning else { return }
-        scanning = true; progress = 0
+        scanning = true; progress = 0; finished = []
         Task {
             await checkSelf()
             let apps = await Task.detached { AppFinder.find() }.value
@@ -130,27 +139,87 @@ final class Store: ObservableObject {
                 await sendShared()
             }
             scanning = false
+            await noticeUpdates()
+            if !offline { await BrewModel.shared.check(notify: true) }
         }
     }
 
     func rescan(_ r: ScanResult) async {
         guard let app = AppFinder.read(r.app.url) else { saved.results.removeAll { $0.id == r.id }; return }
         await Scanner.scan([app], editionChoices: saved.editionChoices ?? [:], shared: shared) { new in
-            await MainActor.run { if let i = self.saved.results.firstIndex(where: { $0.id == r.id }) { self.saved.results[i] = new } }
+            await MainActor.run { if let i = self.saved.results.firstIndex(where: { $0.id == r.id }) { self.saved.results[i] = Scanner.settle(new, after: r) } }
         }
+    }
+
+    // MARK: Updates done elsewhere
+
+    static let patience: TimeInterval = 15 * 60
+
+    /// The user was sent to a website, the App Store or an installer: look for the result for a while.
+    private func watch(_ r: ScanResult) {
+        waiting[r.id] = Date().addingTimeInterval(Self.patience)
+        guard watcher == nil else { return }
+        watcher = Task {
+            while !waiting.isEmpty {
+                try? await Task.sleep(for: .seconds(5))
+                waiting = waiting.filter { $0.value > Date() }
+                await noticeUpdates(only: Set(waiting.keys))
+            }
+            watcher = nil
+        }
+    }
+    func stopWaiting(_ r: ScanResult) { waiting[r.id] = nil }
+
+    private var noticing = false
+    /// Reads the installed versions and checks again only the apps that changed.
+    func noticeUpdates(only ids: Set<String>? = nil) async {
+        guard !noticing, !scanning else { return }
+        noticing = true; defer { noticing = false }
+        // A full scan may have seen the finished update first.
+        for r in saved.results where waiting[r.id] != nil && r.status != .update {
+            waiting[r.id] = nil
+            if r.status == .upToDate || r.status == .ahead { finished.insert(r.id) }
+        }
+        let list = saved.results.filter { (ids?.contains($0.id) ?? true) && updating[$0.id] == nil }
+        let changed = await Task.detached { () -> [ScanResult] in
+            let first = list.filter(Scanner.hasChanged)
+            guard !first.isEmpty else { return [] }
+            // An installer may still be copying: the version has to stay the same for a moment.
+            let before = first.map(Scanner.current)
+            try? await Task.sleep(for: .seconds(2))
+            return zip(first, before).filter { $1 != nil && Scanner.current($0) == $1 }.map(\.0)
+        }.value
+        for r in changed where !scanning {
+            await rescan(r)
+            guard let new = saved.results.first(where: { $0.id == r.id }) else { continue }
+            let waited = waiting.removeValue(forKey: r.id) != nil
+            guard r.status == .update, new.status == .upToDate || new.status == .ahead else { continue }
+            finished.insert(r.id)
+            if waited { post("\(r.app.name) is up to date", new.app.displayVersion == r.app.displayVersion ? new.note ?? "" : "Updated from \(r.app.displayVersion) to \(new.app.displayVersion).") }
+        }
+    }
+
+    /// A macOS notification, unless the user turned them off or is looking at the app.
+    func post(_ title: String, _ body: String) {
+        guard UserDefaults.standard.object(forKey: "notify") as? Bool ?? true, !NSApp.isActive else { return }
+        let c = UNMutableNotificationContent(); c.title = title; c.body = body
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { ok, _ in
+            if ok { UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)) }
+        }
+    }
+    func notifyBrew(_ list: [BrewPackage]) {
+        let keys = list.map { "brew/\($0.id)|\($0.newest)" }
+        guard !keys.allSatisfy(saved.notified.contains) else { return }
+        saved.notified.formUnion(keys)
+        post(list.count == 1 ? "1 Homebrew package can be updated" : "\(list.count) Homebrew packages can be updated", list.prefix(6).map(\.name).joined(separator: ", "))
     }
 
     private func notify() {
         let fresh = outdated.filter { $0.release?.shared != true && !saved.notified.contains($0.updateKey) }
         guard !fresh.isEmpty else { return }
         saved.notified.formUnion(fresh.map(\.updateKey))
-        guard UserDefaults.standard.object(forKey: "notify") as? Bool ?? true, !NSApp.isActive else { return }
-        let c = UNMutableNotificationContent()
-        c.title = fresh.count == 1 ? "Update available" : "\(fresh.count) updates available"
-        c.body = fresh.prefix(4).map { "\($0.app.name) \($0.release?.version ?? "")" }.joined(separator: ", ")
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { ok, _ in
-            if ok { UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)) }
-        }
+        post(fresh.count == 1 ? "Update available" : "\(fresh.count) updates available",
+             fresh.prefix(4).map { "\($0.app.name) \($0.release?.version ?? "")" }.joined(separator: ", "))
     }
 
     // MARK: Updating
@@ -158,8 +227,8 @@ final class Store: ObservableObject {
     func update(_ r: ScanResult) {
         guard let rel = r.release, tasks[r.id] == nil else { return }
         switch rel.method {
-        case .openURL(let s): if let u = URL(string: s) { NSWorkspace.shared.open(u) }
-        case .openApp: NSWorkspace.shared.open(r.app.url)
+        case .openURL(let s): if let u = URL(string: s) { NSWorkspace.shared.open(u); watch(r) }
+        case .openApp: NSWorkspace.shared.open(r.app.url); watch(r)
         case .download:
             if let w = r.warning, !confirm("Update \(r.app.name) to version \(rel.version)?", w, ok: "Update") { return }
             if !Installer.runningCopies(of: r.app).isEmpty,
@@ -181,12 +250,14 @@ final class Store: ObservableObject {
     }
 
     private func begin(_ r: ScanResult) {
-        updating[r.id] = .downloading(0)
+        guard let rel = r.release else { return }
+        updating[r.id] = .downloading(0); waiting[r.id] = nil
         tasks[r.id] = Task {
             do {
                 let done = try await Installer.update(r) { step in Task { @MainActor in if Store.shared.updating[r.id] != nil { Store.shared.updating[r.id] = step } } }
                 await rescan(r)
-                message = done
+                // Still the old version: Apple's Installer has taken over. A message would only cover it.
+                if let now = saved.results.first(where: { $0.id == r.id }), hasUpdate(now), now.release?.version == rel.version { watch(now) } else { message = done; finished.insert(r.id) }
             } catch {
                 if !Task.isCancelled { message = "\(r.app.name): \(error.localizedDescription)" }
             }

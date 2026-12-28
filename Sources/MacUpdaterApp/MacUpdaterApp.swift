@@ -50,10 +50,11 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             if store.newer != nil { SelfUpdateBar().padding([.horizontal, .top], 12).padding(.bottom, 8) }
-            TabView {
-                AppsView().tabItem { Label("Apps", systemImage: "square.grid.2x2") }
-                CleanupView().tabItem { Label("Cleanup", systemImage: "sparkles") }
-                SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
+            TabView(selection: $store.tab) {
+                AppsView().tabItem { Label("Apps", systemImage: "square.grid.2x2") }.tag(Store.Tab.apps)
+                if Homebrew.installed != nil { BrewView().tabItem { Label("Homebrew", systemImage: "shippingbox") }.tag(Store.Tab.homebrew) }
+                CleanupView().tabItem { Label("Cleanup", systemImage: "sparkles") }.tag(Store.Tab.cleanup)
+                SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(Store.Tab.settings)
             }
         }
         .frame(minWidth: 780, minHeight: 480)
@@ -65,13 +66,15 @@ struct MainView: View {
 struct MacUpdaterApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
     @StateObject private var store = Store.shared
+    @StateObject private var brew = BrewModel.shared
+    private var count: Int { store.outdated.count + brew.upgradable.count }
 
     var body: some Scene {
         MenuBarExtra {
             MenuBarView()
         } label: {
-            Image(systemName: store.outdated.isEmpty ? "checkmark.circle" : "arrow.down.circle")
-            if !store.outdated.isEmpty { Text("\(store.outdated.count)") }
+            Image(systemName: count == 0 ? "checkmark.circle" : "arrow.down.circle")
+            if count > 0 { Text("\(count)") }
         }.menuBarExtraStyle(.window)
         .commands {
             CommandGroup(after: .appInfo) { Button("Check for Updates…") { store.askSelf(alert: true) } }
