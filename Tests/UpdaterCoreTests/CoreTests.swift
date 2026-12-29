@@ -390,6 +390,8 @@ final class CoreTests: XCTestCase {
         "outdated --json=v2") echo '{"formulae":[{"name":"gh","installed_versions":["2.0","2.1"],"current_version":"2.2","pinned":false},{"name":"node","installed_versions":["25"],"current_version":"26","pinned":true}],"casks":[{"name":"snagit","installed_versions":["2025.1"],"current_version":"2026.0"},{"name":"zerotier-one","installed_versions":["1"],"current_version":"2"},{"name":"tabby","installed_versions":["1"],"current_version":"2"},{"name":"bad","installed_versions":["1"],"current_version":"2"},{"name":"quiet","installed_versions":["1"],"current_version":"2"},{"name":"mystery","installed_versions":["1"],"current_version":"2"}]}';;
         info*) echo '{"casks":[{"token":"snagit","artifacts":[{"app":["Snagit.app"]}]},{"token":"zerotier-one","artifacts":[{"uninstall":[{"launchctl":"x"}]},{"pkg":["Z.pkg"]}]},{"token":"tabby","artifacts":[{"app":["Tabby.app"]},{"zap":[{"delete":"/x"}]}]},{"token":"bad","artifacts":[{"app":["Bad.app"]}]},{"token":"quiet","artifacts":[{"app":["Quiet.app"]}]}]}';;
         "upgrade --cask bad") echo "Error: it broke" >&2; exit 1;;
+        "services list --json") echo '[{"name":"gh","status":"started","user":"ME"},{"name":"same","status":"started","user":"ME"},{"name":"off","status":"none","user":null},{"name":"admin","status":"started","user":"root"}]' | sed "s/ME/$(id -un)/g";;
+        "list --versions --formula gh same") if grep -q "upgrade --formula" "$(dirname "$0")/log"; then echo "gh 2.1 2.2"; else echo "gh 2.1"; fi; echo "same 1.0";;
         upgrade*) echo "==> Upgrading"; head -c 300000 /dev/zero | tr '\0' x >&2;;
         cleanup*) echo "==> This operation has freed approximately 2MB of disk space.";;
         esac
@@ -403,9 +405,11 @@ final class CoreTests: XCTestCase {
         let r = await brew.upgrade(list) { _ in }
         XCTAssertEqual(r.freed, 2_097_152)
         XCTAssertEqual(r.problems, ["bad: Homebrew: it broke"])
+        XCTAssertEqual(r.restarted, ["gh"])
         let ran = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
         XCTAssertEqual(ran.first, "1 update")
         XCTAssertEqual(ran.filter { $0.contains("upgrade") }, ["1 upgrade --formula gh", "1 upgrade --cask tabby", "1 upgrade --cask bad"])
+        XCTAssertEqual(ran.filter { $0.contains("restart") }, ["1 services restart gh"])
         XCTAssertEqual(ran.last, "1 cleanup --prune=all -s")
     }
 

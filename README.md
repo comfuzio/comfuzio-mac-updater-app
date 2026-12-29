@@ -8,7 +8,7 @@ A free Mac app that checks your installed apps for updates and only ever reports
 - Before replacing an app it checks that the new version is signed by the same developer and trusted by macOS. The old version goes to the Trash.
 - Paid apps stay on the edition you own.
 - After sending you to a website or an installer, it notices by itself when the update is done.
-- The Homebrew tab runs `brew update`, `brew upgrade` and `brew cleanup` when you confirm. Paid editions, pinned packages and ignored apps are left alone.
+- The Homebrew tab runs `brew update`, `brew upgrade` and `brew cleanup` when you confirm. Paid editions, pinned packages and ignored apps are left alone. Running background services that get a new version are restarted.
 - The Cleanup tab finds app caches and Homebrew leftovers. Nothing is deleted until you confirm.
 
 ## Privacy

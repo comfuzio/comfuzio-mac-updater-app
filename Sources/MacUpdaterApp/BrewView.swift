@@ -37,12 +37,13 @@ final class BrewModel: ObservableObject {
         var text = asked.prefix(15).map { "\($0.name) \($0.installed) → \($0.newest)" }.joined(separator: "\n")
         if asked.count > 15 { text += "\nand \(asked.count - 15) more" }
         text += "\n\nHomebrew may also update packages these need. Old versions and downloads are deleted afterwards."
+        if asked.contains(where: { !$0.isCask }) { text += " Background services that get a new version are restarted if they are running." }
         if asked.contains(where: \.isCask) { text += " Open apps in this list may be closed, so save your work first." }
         guard Store.shared.confirm("Upgrade \(asked.count) Homebrew \(asked.count == 1 ? "package" : "packages")?", text, ok: "Upgrade and Clean Up") else { return }
         work = .upgrading; line = "Starting…"; result = nil
         Task {
             // Settings may have changed since the list was made, so paid and ignored apps are checked again.
-            var todo: [BrewPackage] = [], out: (problems: [String], freed: Int64) = ([], 0)
+            var todo: [BrewPackage] = [], out = Homebrew.Outcome()
             do {
                 todo = try await list(brew, refresh: false).filter { p in p.skip == nil && asked.contains { $0.id == p.id && $0.newest == p.newest } }
                 out = await brew.upgrade(todo) { l in
@@ -52,7 +53,7 @@ final class BrewModel: ObservableObject {
                 packages = try await list(brew, refresh: false)
             } catch { out.problems.append(error.localizedDescription) }
             let left = Set((packages ?? []).map(\.id)), done = todo.filter { !left.contains($0.id) }.count
-            result = (["Updated \(done) of \(asked.count).", out.freed > 0 ? "Freed \(CleanupModel.size(out.freed))." : nil].compactMap { $0 } + out.problems).joined(separator: " ")
+            result = (["Updated \(done) of \(asked.count).", out.restarted.isEmpty ? nil : "Restarted \(out.restarted.joined(separator: ", ")).", out.freed > 0 ? "Freed \(CleanupModel.size(out.freed))." : nil].compactMap { $0 } + out.problems).joined(separator: " ")
             work = nil
             Store.shared.post("Homebrew", "Updated \(done) of \(asked.count).")
             await Store.shared.noticeUpdates()

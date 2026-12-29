@@ -101,20 +101,49 @@ public struct Homebrew: Sendable {
         return info.needsPassword ? .password : nil
     }
 
-    /// Upgrades exactly these packages, then cleans up. Returns the problems and the bytes freed.
-    public func upgrade(_ list: [BrewPackage], onLine: @escaping @Sendable (String) -> Void) async -> (problems: [String], freed: Int64) {
-        var problems: [String] = []
+    public struct Outcome: Sendable { public var problems: [String] = [], restarted: [String] = [], freed: Int64 = 0; public init() {} }
+
+    /// The user's running background services, with their installed versions. Those of the system
+    /// administrator are left out: restarting them needs a password.
+    func services() async throws -> [String: String] {
+        guard let list = try JSONSerialization.jsonObject(with: Data(try await run(["services", "list", "--json"]).utf8)) as? [[String: Any]] else { return [:] }
+        let names = list.filter { $0["status"] as? String == "started" && $0["user"] as? String == NSUserName() }.compactMap { $0["name"] as? String }
+        guard !names.isEmpty else { return [:] }
+        let lines = try await run(["list", "--versions", "--formula"] + names).split(separator: "\n").map { $0.split(separator: " ", maxSplits: 1).map(String.init) }
+        return Dictionary(lines.filter { $0.count == 2 }.map { ($0[0], $0[1]) }) { a, _ in a }
+    }
+
+    /// Homebrew leaves the old version of a service running after an upgrade. Only services that
+    /// were running before and have a new version now are restarted; stopped ones stay stopped.
+    private func restart(since before: [String: String], _ out: inout Outcome, onLine: @Sendable (String) -> Void) async {
+        guard !before.isEmpty else { return }
+        do {
+            for (name, version) in try await services().sorted(by: { $0.key < $1.key }) where before[name] != nil && before[name] != version {
+                onLine("==> Restarting \(name)")
+                do { try await run(["services", "restart", name]); out.restarted.append(name) }
+                catch { out.problems.append("\(name) could not be restarted, so its old version may still be running. \(error.localizedDescription)") }
+            }
+        } catch { out.problems.append("The background services could not be checked. \(error.localizedDescription)") }
+    }
+
+    /// Upgrades exactly these packages, restarts their services and cleans up.
+    public func upgrade(_ list: [BrewPackage], onLine: @escaping @Sendable (String) -> Void) async -> Outcome {
+        var out = Outcome()
         let formulae = list.filter { !$0.isCask && $0.skip == nil }.map(\.name)
         if !formulae.isEmpty {
-            do { try await run(["upgrade", "--formula"] + formulae, onLine: onLine) } catch { problems.append(error.localizedDescription) }
+            let running = (try? await services()) ?? [:]
+            do { try await run(["upgrade", "--formula"] + formulae, onLine: onLine) } catch { out.problems.append(error.localizedDescription) }
+            // Before the cleanup, which deletes the files the old version still uses.
+            await restart(since: running, &out, onLine: onLine)
         }
         // One at a time, so one failing app doesn't stop the others.
         for c in list where c.isCask && c.skip == nil {
             onLine("==> Upgrading \(c.name)")
-            do { try await run(["upgrade", "--cask", c.name], onLine: onLine) } catch { problems.append("\(c.name): \(error.localizedDescription)") }
+            do { try await run(["upgrade", "--cask", c.name], onLine: onLine) } catch { out.problems.append("\(c.name): \(error.localizedDescription)") }
         }
         onLine("==> Cleaning up")
-        do { return (problems, try await cleanup()) } catch { return (problems + [error.localizedDescription], 0) }
+        do { out.freed = try await cleanup() } catch { out.problems.append(error.localizedDescription) }
+        return out
     }
 
     /// Old versions and downloads only.
