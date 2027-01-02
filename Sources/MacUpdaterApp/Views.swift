@@ -14,6 +14,7 @@ struct UpdateButton: View {
     @ObservedObject var store = Store.shared
     let r: ScanResult
     var title: String {
+        if store.obstacle(r) != nil { return "Open App" }
         switch r.release?.method {
         case .openURL(let s)?: return s.hasPrefix("macappstore") ? "App Store" : s.hasPrefix("file:") ? "AutoUpdate" : "Get Update"
         case .openApp?: return "Open App"
@@ -38,6 +39,7 @@ struct UpdateButton: View {
             Label("Updated", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
         } else if store.hasUpdate(r) {
             Button { store.update(r) } label: { Text(title).frame(maxWidth: .infinity) }.controlSize(.small)
+                .help(store.obstacle(r) != nil ? "This app can't be replaced from here. Open it and update it from inside." : "")
         }
     }
 }
@@ -85,7 +87,7 @@ struct AppsView: View {
             switch filter {
             case .all: break
             case .noStore: if r.app.isAppStore { return false }
-            case .auto: if !Store.isAutomatic(r) { return false }
+            case .auto: if !store.isAutomatic(r) { return false }
             case .unknown: if r.status != .unknown && r.status != .unsure { return false }
             }
             return search.isEmpty || r.app.name.localizedCaseInsensitiveContains(search)
@@ -102,6 +104,13 @@ struct AppsView: View {
                 Picker("Filter", selection: $filter) { ForEach(Filter.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(maxWidth: 230)
                 Spacer(minLength: 0)
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder).frame(width: 180)
+            }
+            if store.needsPermission {
+                HStack {
+                    Label("macOS doesn't let this app replace other apps yet, so some have to be updated from inside.", systemImage: "lock").font(.callout)
+                    Spacer()
+                    Button("Allow…") { Store.openPermission() }.help("Opens System Settings › Privacy & Security › App Management")
+                }.padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             }
             table
             if !store.outdated.isEmpty {
@@ -160,7 +169,7 @@ struct AppsView: View {
     }
 
     @ViewBuilder private func menu(_ r: ScanResult) -> some View {
-        if store.hasUpdate(r) { Button("Update") { store.update(r) }; Divider() }
+        if store.hasUpdate(r) { Button(store.obstacle(r) != nil ? "Open App to Update It" : "Update") { store.update(r) }; Divider() }
         Button("Open") { NSWorkspace.shared.open(r.app.url) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([r.app.url]) }
         if let h = r.release?.homepage, let u = URL(string: h) { Button("Open Website") { NSWorkspace.shared.open(u) } }
@@ -229,6 +238,7 @@ struct InfoView: View {
                 row("Installed", r.app.displayVersion + (r.app.build.isEmpty || r.app.build == r.app.displayVersion ? "" : " (\(r.app.build))"))
                 if let rel = r.release { row("Newest stable", rel.version + (rel.build.map { $0 == rel.version ? "" : " (\($0))" } ?? "")); row("Source", rel.source) }
                 if let n = r.note { row("Note", n) }
+                if store.hasUpdate(r), let why = store.obstacle(r) { row("Updating", ReplacingBlocked(reason: why, name: r.app.name).localizedDescription) }
             }
             if case let major = Edition.label(r.app), !major.isEmpty {
                 Toggle("Only offer version \(major) updates (for paid apps)", isOn: Binding(get: { store.isLocked(r) }, set: { store.setLocked(r, $0) }))
@@ -250,7 +260,7 @@ struct InfoView: View {
                 if let s = r.release?.notesURL ?? r.release?.homepage, let u = URL(string: s) { Link(r.release?.notesURL != nil ? "Release notes" : "Website", destination: u) }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-                if store.hasUpdate(r), store.updating[r.id] == nil { Button("Update") { dismiss(); store.update(r) }.keyboardShortcut(.defaultAction) }
+                if store.hasUpdate(r), store.updating[r.id] == nil { Button(store.obstacle(r) != nil ? "Open App" : "Update") { dismiss(); store.update(r) }.keyboardShortcut(.defaultAction) }
             }
         }.padding(20).frame(width: 500)
     }

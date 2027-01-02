@@ -23,6 +23,8 @@ final class Store: ObservableObject {
         /// Random key for the shared version list; kept so strikes stay with the same sender.
         var sharedKey: String?
         var standing: SharedVersions.Standing?
+        /// Apps (by path) that turned out to be impossible to replace from here.
+        var openOnly: Set<String>?
     }
     @Published private(set) var saved = Saved() { didSet { persist() } }
     @Published private(set) var scanning = false
@@ -111,7 +113,31 @@ final class Store: ObservableObject {
     var visible: [ScanResult] { saved.results.filter { !saved.ignoredApps.contains($0.app.path) } }
     func hasUpdate(_ r: ScanResult) -> Bool { r.status == .update && !saved.ignoredUpdates.contains(r.updateKey) }
     var outdated: [ScanResult] { visible.filter(hasUpdate) }
-    static func isAutomatic(_ r: ScanResult) -> Bool { if case .download? = r.release?.method { return true } else { return false } }
+    func isAutomatic(_ r: ScanResult) -> Bool { if case .download? = r.release?.method { return obstacle(r) == nil } else { return false } }
+    /// Why this update has to be done inside the app itself, if it does.
+    func obstacle(_ r: ScanResult) -> ReplacingBlocked.Reason? {
+        guard case .download? = r.release?.method, r.release?.isPackage == false else { return nil }
+        return Replacing.obstacle(r.app) ?? (saved.openOnly?.contains(r.id) == true ? .owner : nil)
+    }
+    /// macOS keeps this app from replacing others until the user allows it.
+    var needsPermission: Bool { outdated.contains { obstacle($0) == .privacy } }
+    static func openPermission() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles")!) }
+    private func openToUpdate(_ r: ScanResult) { NSWorkspace.shared.open(r.app.url); watch(r) }
+
+    private func explain(_ b: ReplacingBlocked, _ r: ScanResult) {
+        if b.reason == .owner { saved.openOnly = (saved.openOnly ?? []).union([r.id]) } else { objectWillChange.send() }
+        let a = NSAlert(); a.messageText = "\(r.app.name) can't be updated from here"
+        a.informativeText = b.localizedDescription + (b.reason == .privacy ? "\n\nmacOS may ask for this again after each new version of Comfuzio's Mac Updater." : "")
+        a.addButton(withTitle: "Open \(r.app.name)")
+        if b.reason == .privacy { a.addButton(withTitle: "Open System Settings") }
+        a.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        NSApp.activate(ignoringOtherApps: true)
+        switch a.runModal() {
+        case .alertFirstButtonReturn: openToUpdate(r)
+        case .alertSecondButtonReturn where b.reason == .privacy: Self.openPermission()
+        default: break
+        }
+    }
 
     // MARK: Scanning
 
@@ -228,7 +254,8 @@ final class Store: ObservableObject {
         guard let rel = r.release, tasks[r.id] == nil else { return }
         switch rel.method {
         case .openURL(let s): if let u = URL(string: s) { NSWorkspace.shared.open(u); watch(r) }
-        case .openApp: NSWorkspace.shared.open(r.app.url); watch(r)
+        case .openApp: openToUpdate(r)
+        case .download where obstacle(r) != nil: openToUpdate(r)
         case .download:
             if let w = r.warning, !confirm("Update \(r.app.name) to version \(rel.version)?", w, ok: "Update") { return }
             if !Installer.runningCopies(of: r.app).isEmpty,
@@ -238,7 +265,7 @@ final class Store: ObservableObject {
     }
 
     func updateAll() {
-        let list = outdated.filter { Self.isAutomatic($0) && !$0.isMajor && updating[$0.id] == nil }
+        let list = outdated.filter { isAutomatic($0) && !$0.isMajor && updating[$0.id] == nil }
         let left = outdated.count - list.count
         guard !list.isEmpty else { message = "The remaining updates need your attention one by one."; return }
         let open = list.filter { !Installer.runningCopies(of: $0.app).isEmpty }.map(\.app.name)
@@ -246,7 +273,10 @@ final class Store: ObservableObject {
         if !open.isEmpty { text += "\n\nThese will be asked to quit and will reopen: \(open.joined(separator: ", "))." }
         if left > 0 { text += "\n\n\(left) more will be left for you: big version jumps, which may cost money, and apps updated elsewhere." }
         guard confirm("Update \(list.count) app\(list.count == 1 ? "" : "s")?", text, ok: "Update") else { return }
-        Task { for r in list { begin(r); await tasks[r.id]?.value } }
+        Task {
+            // Once macOS has refused one app, the others show Open App too and need no message each.
+            for r in list where obstacle(r) == nil { begin(r); await tasks[r.id]?.value }
+        }
     }
 
     private func begin(_ r: ScanResult) {
@@ -258,6 +288,10 @@ final class Store: ObservableObject {
                 await rescan(r)
                 // Still the old version: Apple's Installer has taken over. A message would only cover it.
                 if let now = saved.results.first(where: { $0.id == r.id }), hasUpdate(now), now.release?.version == rel.version { watch(now) } else { message = done; finished.insert(r.id) }
+            } catch let b as ReplacingBlocked {
+                updating[r.id] = nil; tasks[r.id] = nil
+                explain(b, r)
+                return
             } catch {
                 if !Task.isCancelled { message = "\(r.app.name): \(error.localizedDescription)" }
             }

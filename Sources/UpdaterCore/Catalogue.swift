@@ -119,8 +119,9 @@ public struct Catalogue: Codable {
         let replaceable = c.isPkg || c.apps.contains { $0.lowercased() == (app.path as NSString).lastPathComponent.lowercased() }
         let method: UpdateMethod = c.special || !replaceable ? .openURL(c.homepage)
             : .download(url: c.url, checksum: c.sha256 == "no_check" ? nil : .sha256(c.sha256), edSignature: nil)
-        let rel = Release(version: String(c.version.split(separator: ",").first ?? ""), build: nil, source: "Homebrew catalogue (\(c.token))",
+        var rel = Release(version: String(c.version.split(separator: ",").first ?? ""), build: nil, source: "Homebrew catalogue (\(c.token))",
                           method: method, homepage: c.homepage, notesURL: nil, notes: nil, date: nil)
+        rel.package = c.isPkg ? true : nil
         return ScanResult(app: app, status: status, release: rel, note: note)
     }
 }

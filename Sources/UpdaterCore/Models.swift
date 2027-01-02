@@ -46,6 +46,8 @@ public struct Release: Hashable, Codable {
     public var date: String?
     /// True when it was reported by other users instead of an official source.
     public var shared: Bool?
+    /// True when the download is known to hold an installer package.
+    public var package: Bool?
 }
 
 public enum Status: String, Codable {

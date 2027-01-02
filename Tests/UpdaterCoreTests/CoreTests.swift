@@ -376,6 +376,25 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(Recipes.assets.keys.allSatisfy { Recipes.repos[$0] != nil })
     }
 
+    func testKnowsWhichAppsItCanReplace() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), u = root.appendingPathComponent("Demo.app")
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.path); try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: u.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let plist = u.appendingPathComponent("Contents/Info.plist"), data = Data("unchanged".utf8)
+        try data.write(to: plist)
+        let demo = InstalledApp(path: u.path, name: "Demo", bundleID: "com.demo.app", shortVersion: "1", build: "1")
+        XCTAssertNil(Replacing.attempt(demo))
+        XCTAssertEqual(try Data(contentsOf: plist), data, "asking must not change the app")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: u.path)
+        XCTAssertEqual(Replacing.attempt(demo), .owner)
+        XCTAssertFalse(Replacing.owns("/System"))
+        XCTAssertFalse(Replacing.owns(u.path + "/missing"))
+        func rel(_ url: String, _ package: Bool? = nil) -> Release { var r = Release(version: "1", source: "t", method: .download(url: url, checksum: nil, edSignature: nil)); r.package = package; return r }
+        XCTAssertTrue(rel("https://e.com/a.pkg?x=1").isPackage)
+        XCTAssertTrue(rel("https://e.com/a.dmg", true).isPackage)
+        XCTAssertFalse(rel("https://e.com/a.dmg").isPackage)
+    }
+
     // MARK: Homebrew
 
     func testHomebrewUpgradesOnlyWhatItMay() async throws {

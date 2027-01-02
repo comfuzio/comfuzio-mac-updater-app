@@ -30,6 +30,8 @@ public enum Installer {
         }
         guard let url = Net.https(link) else { throw UpdaterError("The download address is not secure.") }
         let fm = FileManager.default, app = r.app
+        // Ask before downloading, so a refusal doesn't cost the user a big download.
+        if !rel.isPackage, let reason = Replacing.attempt(app) { throw ReplacingBlocked(reason: reason, name: app.name) }
         let work = fm.temporaryDirectory.appendingPathComponent("MacUpdater-\(UUID().uuidString)")
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
@@ -52,9 +54,7 @@ public enum Installer {
             throw UpdaterError("The download does not contain \(app.name).")
         }
         try await checkApp(fresh, replacing: app, team: team, locked: r.locked == true)
-        guard fm.isWritableFile(atPath: app.url.deletingLastPathComponent().path), fm.isWritableFile(atPath: app.path) else {
-            throw UpdaterError("\(app.name) belongs to the system administrator, so it can't be replaced automatically. Update it from inside the app or from its website.")
-        }
+        if let reason = Replacing.attempt(app) { throw ReplacingBlocked(reason: reason, name: app.name) }
 
         // Copy next to the target first, so the final swap is a quick rename.
         let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app.url, create: true)
