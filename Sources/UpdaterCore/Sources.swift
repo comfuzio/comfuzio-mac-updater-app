@@ -227,6 +227,26 @@ enum Receipt {
               Version.compare(Version(app.shortVersion), Version(v)) == .orderedAscending else { return app }
         return InstalledApp(path: app.path, name: app.name, bundleID: app.bundleID, shortVersion: v, build: app.build)
     }
+
+    /// Any developer can forget to raise the version inside the app (Virtual Desktop Streamer 1.34.26
+    /// says 1.34.25). macOS's record counts only if it is for this very app in this very place
+    /// and names exactly the newest version, so a different numbering can't hide an update.
+    static func installed(_ app: InstalledApp, newest: String?, folder: URL = URL(fileURLWithPath: "/var/db/receipts")) -> InstalledApp {
+        guard let newest, !app.isAppStore, !app.bundleID.isEmpty, !app.bundleID.contains("/"), app.shortVersion != newest,
+              let d = try? Data(contentsOf: folder.appendingPathComponent(app.bundleID + ".plist")),
+              let p = (try? PropertyListSerialization.propertyList(from: d, format: nil)) as? [String: Any],
+              p["PackageVersion"] as? String == newest, let place = p["InstallPrefixPath"] as? String,
+              [app.path, app.url.deletingLastPathComponent().path].contains("/" + place.trimmingCharacters(in: CharacterSet(charactersIn: "/"))),
+              Version.compare(Version(app.shortVersion), Version(newest)) == .orderedAscending else { return app }
+        return InstalledApp(path: app.path, name: app.name, bundleID: app.bundleID, shortVersion: newest, build: app.build, feedURL: app.feedURL, sparkleKey: app.sparkleKey)
+    }
+
+    static func apply(_ r: ScanResult, folder: URL = URL(fileURLWithPath: "/var/db/receipts")) -> ScanResult {
+        guard r.status == .update, let rel = r.release else { return r }
+        let app = installed(r.app, newest: rel.version, folder: folder)
+        guard app != r.app else { return r }
+        return ScanResult(app: app, status: .upToDate, release: rel, note: "Version \(rel.version) is installed according to macOS, but the app itself still says \(r.app.shortVersion).", skipped: r.skipped)
+    }
 }
 
 // MARK: Embedded versions

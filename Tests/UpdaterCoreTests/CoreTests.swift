@@ -182,6 +182,29 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Receipt.inUse(app("1.0"), folder: dir).shortVersion, "1.0")
     }
 
+    func testInstallRecordSettlesAForgottenVersion() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), id = "com.demo.streamer"
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        let old = InstalledApp(path: "/Applications/Demo Streamer.app", name: "Demo Streamer", bundleID: id, shortVersion: "1.34.25", build: "1.34.25")
+        func record(_ version: String, _ place: String) throws {
+            try PropertyListSerialization.data(fromPropertyList: ["PackageVersion": version, "InstallPrefixPath": place], format: .binary, options: 0).write(to: dir.appendingPathComponent(id + ".plist"))
+        }
+        func check(_ newest: String) -> ScanResult {
+            Receipt.apply(ScanResult(app: old, status: .update, release: Release(version: newest, source: "t", method: .openApp)), folder: dir)
+        }
+        XCTAssertEqual(check("1.34.26").status, .update, "no record")
+        try record("1.34.26", "Applications/Demo Streamer.app")
+        XCTAssertEqual(check("1.34.26").status, .upToDate)
+        XCTAssertEqual(check("1.34.26").app.shortVersion, "1.34.26")
+        XCTAssertEqual(check("1.34.27").status, .update, "the next update must still show")
+        try record("1.34.26", "Applications")
+        XCTAssertEqual(check("1.34.26").status, .upToDate)
+        try record("1.34.26", "Applications/Another.app")
+        XCTAssertEqual(check("1.34.26").status, .update, "a copy elsewhere doesn't count")
+        try record("2026.1", "Applications/Demo Streamer.app")
+        XCTAssertEqual(check("1.34.26").status, .update, "another numbering doesn't count")
+    }
+
     func testVoicemodLauncherIsNotMistakenForTheApp() throws {
         let id = "net.voicemod.desktop", home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }

@@ -7,7 +7,7 @@ public enum Scanner {
     /// The app as it is on the disk now, read the same way a scan reads it. Nil while it is being replaced.
     public static func current(_ r: ScanResult) -> InstalledApp? {
         guard let found = AppFinder.read(r.app.url) else { return nil }
-        let app = Receipt.inUse(Launcher.inUse(found))
+        let app = Receipt.installed(Receipt.inUse(Launcher.inUse(found)), newest: r.release?.version)
         switch app.bundleID {
         case Steam.bundleID: return Steam.inUse(app) ?? app
         case Parsec.bundleID: return Parsec.inUse(app) ?? app
@@ -40,7 +40,7 @@ public enum Scanner {
             func next() { if let a = it.next() { group.addTask {
                 let locked = Edition.isLocked(a, choices: editionChoices)
                 var r = await check(a, catalogue, store, locked: locked)
-                r = MicrosoftAutoUpdate.apply(Launcher.apply(r))
+                r = Receipt.apply(MicrosoftAutoUpdate.apply(Launcher.apply(r)))
                 r = shared.fill(r, locked: locked)
                 if locked { r = Edition.apply(r) }
                 r = Successor.apply(r)
